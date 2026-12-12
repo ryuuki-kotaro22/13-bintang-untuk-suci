@@ -851,25 +851,131 @@
     stars.push({ grp: grp, x: p[0], y: p[1], z: p[2], taken: false });
   });
 
-  /* ---------- Character: pink blob with party hat ---------- */
+  /* ---------- Character: voxel asset (hijab pink, kacamata, dress cokelat) ----------
+     Model OBJ/MTL dari paket aset pengguna, dikonversi saat build menjadi
+     816 persegi voxel ter-merge (bit-packed, tanpa request eksternal).
+     Grup asli dipertahankan: Head_Hijab, Glasses, Collar_Lace, Torso_Dress,
+     Arm_Left, Arm_Right, Leg_Left, Leg_Right. Satuan model: 1 voxel = 0.05,
+     tinggi 2.1, kaki di y=0, wajah menghadap +Z. */
   var player = new THREE.Group();
   var bodyGrp = new THREE.Group(); player.add(bodyGrp);
-  var blob = new THREE.Mesh(new THREE.SphereGeometry(0.55, 26, 22), mat(0xff8fbf, 0.45));
-  blob.position.y = 0.55; blob.scale.y = 0.94; blob.castShadow = true; bodyGrp.add(blob);
-  var belly = new THREE.Mesh(new THREE.SphereGeometry(0.38, 20, 16), mat(0xfff0f6, 0.6));
-  belly.position.set(0, 0.42, 0.3); belly.scale.set(0.85, 0.9, 0.6); bodyGrp.add(belly);
-  var eyeMatP = mat(0x33103f, 0.35);
-  [-0.19, 0.19].forEach(function (ex) {
-    var eye = new THREE.Mesh(new THREE.SphereGeometry(0.085, 12, 10), eyeMatP);
-    eye.position.set(ex, 0.72, 0.47); bodyGrp.add(eye);
-    var spark = new THREE.Mesh(new THREE.SphereGeometry(0.03, 8, 8), mat(0xffffff, 0.2));
-    spark.position.set(ex + 0.03, 0.77, 0.54); bodyGrp.add(spark);
-    var cheek = new THREE.Mesh(new THREE.SphereGeometry(0.11, 10, 8), mat(0xff4d94, 0.6));
-    cheek.position.set(ex * 1.9, 0.52, 0.42); cheek.scale.set(1, 0.65, 0.5); bodyGrp.add(cheek);
-  });
-  var mouth = new THREE.Mesh(new THREE.TorusGeometry(0.11, 0.032, 8, 16, Math.PI), mat(0x8e2453, 0.5));
-  mouth.position.set(0, 0.56, 0.52); mouth.rotation.z = Math.PI; bodyGrp.add(mouth);
-  // party hat
+  var voxelModel = new THREE.Group();
+  voxelModel.scale.setScalar(0.86); // tinggi akhir ~1.81, sebanding blob lama + topi
+  bodyGrp.add(voxelModel);
+  var voxelUpper = new THREE.Group();
+  voxelUpper.position.set(0, 0.4, 0); // pivot pinggang untuk napas/idle
+  voxelModel.add(voxelUpper);
+  var voxelParts = {};
+  (function buildVoxelCharacter() {
+    var palette = [0xdec6c8, 0xc4aaad, 0x1c1c20, 0xeec4a8, 0xe4a594, 0x241a18, 0xc6666c, 0xcdd2da, 0xf6f5f2, 0x8e562a, 0x70421e, 0xecc248, 0xcc5676, 0x3e2a22, 0x2a1e1a].map(function (hex) { return new THREE.Color(hex); });
+    // [nama, pivotX, pivotY, pivotZ, diUpper]
+    var partDefs = [
+      ["Leg_Left", -0.15, 0.4, 0, 0], ["Leg_Right", 0.15, 0.4, 0, 0],
+      ["Torso_Dress", 0, 0.4, 0, 1], ["Collar_Lace", 0, 0.4, 0, 1],
+      ["Arm_Left", -0.3, 1.14, 0, 1], ["Arm_Right", 0.3, 1.14, 0, 1],
+      ["Head_Hijab", 0, 0.4, 0, 1], ["Glasses", 0, 0.4, 0, 1]
+    ];
+    var buckets = partDefs.map(function () { return { pos: [], nor: [], col: [] }; });
+    var data = atob(
+    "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");
+    var bitPos = 0;
+    function readBits(n) {
+      var v = 0;
+      for (var i = 0; i < n; i++) {
+        v = (v << 1) | ((data.charCodeAt(bitPos >> 3) >> (7 - (bitPos & 7))) & 1);
+        bitPos++;
+      }
+      return v;
+    }
+    for (var r = 0; r < 816; r++) {
+      var grp = readBits(3), col = palette[readBits(4)], axis = readBits(2), sign = readBits(1) ? 1 : -1;
+      var plane = readBits(6) - 16, u0 = readBits(6) - 16, v0 = readBits(6) - 16;
+      var u1 = u0 + readBits(5) + 1, v1 = v0 + readBits(5) + 1;
+      var ua = (axis + 1) % 3, va = (axis + 2) % 3; // cross(u, v) searah +axis
+      var pivot = partDefs[grp];
+      var corners = [[u0, v0], [u1, v0], [u1, v1], [u0, v1]].map(function (uv) {
+        var p = [0, 0, 0];
+        p[axis] = plane * 0.05; p[ua] = uv[0] * 0.05; p[va] = uv[1] * 0.05;
+        return [p[0] - pivot[1], p[1] - pivot[2], p[2] - pivot[3]];
+      });
+      var order = sign > 0 ? [0, 1, 2, 0, 2, 3] : [0, 2, 1, 0, 3, 2];
+      var b = buckets[grp];
+      for (var k = 0; k < 6; k++) {
+        var c = corners[order[k]];
+        b.pos.push(c[0], c[1], c[2]);
+        b.nor.push(axis === 0 ? sign : 0, axis === 1 ? sign : 0, axis === 2 ? sign : 0);
+        b.col.push(col.r, col.g, col.b);
+      }
+    }
+    var voxelMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.82, metalness: 0 });
+    partDefs.forEach(function (def, i) {
+      var geo = new THREE.BufferGeometry();
+      geo.setAttribute("position", new THREE.Float32BufferAttribute(buckets[i].pos, 3));
+      geo.setAttribute("normal", new THREE.Float32BufferAttribute(buckets[i].nor, 3));
+      geo.setAttribute("color", new THREE.Float32BufferAttribute(buckets[i].col, 3));
+      var mesh = new THREE.Mesh(geo, voxelMat);
+      mesh.castShadow = true;
+      var pivotGrp = new THREE.Group();
+      pivotGrp.position.set(def[1], def[4] ? def[2] - 0.4 : def[2], def[3]);
+      pivotGrp.add(mesh);
+      (def[4] ? voxelUpper : voxelModel).add(pivotGrp);
+      voxelParts[def[0]] = pivotGrp;
+    });
+  })();
+  // topi pesta kecil di atas hijab, miring playful
   var hat = new THREE.Group();
   var cone = new THREE.Mesh(new THREE.ConeGeometry(0.34, 0.85, 20), mat(0x64d8ff, 0.45));
   cone.castShadow = true; hat.add(cone);
@@ -879,24 +985,11 @@
   });
   var pom = new THREE.Mesh(new THREE.SphereGeometry(0.14, 12, 10), mat(0xffd94d, 0.5));
   pom.position.y = 0.5; hat.add(pom);
-  hat.position.set(0.08, 1.32, 0); hat.rotation.z = -0.16;
+  hat.scale.setScalar(0.6);
+  hat.position.set(0.14, 1.86, -0.02); hat.rotation.z = -0.18;
   bodyGrp.add(hat);
-  // wings
-  var wings = [];
-  [-1, 1].forEach(function (side) {
-    var wing = new THREE.Mesh(new THREE.SphereGeometry(0.34, 14, 10),
-      new THREE.MeshStandardMaterial({ color: 0xc9f2ff, transparent: true, opacity: 0.75, roughness: 0.3, emissive: 0x7fd4ff, emissiveIntensity: 0.35 }));
-    wing.scale.set(1.25, 0.55, 0.18);
-    wing.position.set(side * 0.55, 0.78, -0.28);
-    bodyGrp.add(wing); wings.push({ mesh: wing, side: side });
-  });
-  // feet
-  [-0.24, 0.24].forEach(function (fx) {
-    var foot = new THREE.Mesh(new THREE.SphereGeometry(0.17, 12, 10), mat(0xd81b74, 0.5));
-    foot.position.set(fx, 0.1, 0.14); foot.scale.set(1, 0.6, 1.35); bodyGrp.add(foot);
-  });
-  var playerGlow = makeGlow(0xffb3d4, 2.6, 0.5); playerGlow.position.y = 0.7; player.add(playerGlow);
-  var playerLight = new THREE.PointLight(0xffa8cc, 7, 9, 1.9); playerLight.position.y = 1.4; player.add(playerLight);
+  var playerGlow = makeGlow(0xffb3d4, 2.6, 0.4); playerGlow.position.y = 0.95; player.add(playerGlow);
+  var playerLight = new THREE.PointLight(0xffa8cc, 6, 9, 1.9); playerLight.position.y = 1.6; player.add(playerLight);
   scene.add(player);
 
   /* ---------- Particles ---------- */
@@ -1419,6 +1512,7 @@
 
   /* ================= Main loop ================= */
   var clock = new THREE.Clock();
+  var limbBlend = 0, airBlend = 0;
   var elapsed = 0;
   var camPos = new THREE.Vector3(0, 8, 24);
 
@@ -1523,18 +1617,26 @@
 
       // Player transform + squash/bob
       var moving = state.mode === "play" && inputVector().mag > 0.08;
-      var bob = moving && state.grounded ? Math.abs(Math.sin(state.walkCycle)) * 0.16 : Math.sin(t * 2.2) * 0.045;
+      var bob = moving && state.grounded ? Math.abs(Math.sin(state.walkCycle)) * 0.07 : Math.sin(t * 2.2) * 0.02;
       player.position.set(state.px, state.py + bob, state.pz);
       player.rotation.y = state.faceAngle;
       state.squash *= Math.pow(0.0018, dt); // decay
-      var sq = state.squash * 0.28;
-      var stretch = !state.grounded ? Math.max(-0.12, Math.min(0.2, state.vy * 0.016)) : 0;
+      var sq = state.squash * 0.12;
+      var stretch = !state.grounded ? Math.max(-0.07, Math.min(0.1, state.vy * 0.01)) : 0;
       bodyGrp.scale.set(1 + sq, 1 - sq + stretch, 1 + sq);
-      bodyGrp.rotation.z = moving ? Math.sin(state.walkCycle) * 0.07 : Math.sin(t * 1.8) * 0.03;
-      wings.forEach(function (w) {
-        w.mesh.rotation.z = w.side * (0.25 + Math.sin(t * (moving ? 22 : 9)) * 0.55);
-      });
-      hat.rotation.z = -0.16 + Math.sin(t * 3.1) * 0.06;
+      bodyGrp.rotation.z = moving ? Math.sin(state.walkCycle) * 0.035 : Math.sin(t * 1.8) * 0.015;
+      // Voxel limbs: ayunan berlawanan saat jalan, pose lompat, napas saat idle
+      limbBlend += ((moving && state.grounded ? 1 : 0) - limbBlend) * Math.min(1, dt * 10);
+      airBlend += ((!state.grounded && state.mode === "play" ? 1 : 0) - airBlend) * Math.min(1, dt * 9);
+      var swing = Math.sin(state.walkCycle) * limbBlend * (1 - airBlend);
+      var breath = Math.sin(t * 2.2) * (1 - limbBlend) * (1 - airBlend);
+      voxelUpper.scale.y = 1 + breath * 0.012;
+      voxelUpper.rotation.x = limbBlend * 0.06 - airBlend * 0.08; // condong saat jalan/lompat
+      voxelParts.Arm_Left.rotation.set(-swing * 0.75 - airBlend * 1.85 + breath * 0.05, 0, -0.06 - airBlend * 0.5 - breath * 0.04);
+      voxelParts.Arm_Right.rotation.set(swing * 0.75 - airBlend * 1.85 - breath * 0.05, 0, 0.06 + airBlend * 0.5 + breath * 0.04);
+      voxelParts.Leg_Left.rotation.x = swing * 0.65 + airBlend * 0.5;
+      voxelParts.Leg_Right.rotation.x = -swing * 0.65 - airBlend * 0.35;
+      hat.rotation.z = -0.18 + Math.sin(t * 3.1) * 0.05 + swing * 0.04;
 
       // Stars spin/bob
       stars.forEach(function (s) {
